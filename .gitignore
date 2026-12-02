@@ -9,3 +9,6 @@ Thumbs.db
 node_modules/
 __pycache__/
 .venv/
+
+# Photos privées de tableaux réels (corpus local, jamais publié)
+tests/photos/corpus-cfa/

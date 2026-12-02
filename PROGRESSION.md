@@ -159,3 +159,17 @@ Recette locale du 27 novembre : 186 tests Node et les 57 contrôles embarqués p
 Piste suivante, non intégrée : en perspective, `persistentSides` écarte deux joints pourtant soutenus à plus de 98 % parce qu'il exige quatre joints supplémentaires ; sa direction initiale perpendiculaire aux horizontales manque aussi des joints convergents avant les essais de pente. Une variante privée fondée sur les segments verticaux observés améliore certains contours mais fusionne deux appareils : elle n'est pas assez concluante pour remplacer le code testé. Reprendre ce cas avec les mêmes annotations et les refus sur scènes synthétiques, sans ajuster les attendus au détecteur.
 
 Publication du 27 novembre : commit applicatif `f3cf44d`, [déploiement GitHub Pages réussi 45971016306](https://github.com/Michto-p/scanTab/actions/runs/45971016306), page publique HTTP 200 et cache **v12** dans un profil Chrome neuf. Les 57 contrôles embarqués passent également depuis `/scanTab/` après rechargement avec réseau et cache HTTP coupés, sans PC configuré. Le contrôle public comprend la vraie photo ABB, le seul PNG B16 choisi, les largeurs après total humain confirmé et l'étalonnage incliné. La version est affichée en bas de page ; fermer puis rouvrir les anciennes instances permet d'activer la mise à jour. Cela ne valide toujours ni toutes les photos en perspective ni les performances sur Android/iOS. Aucune phase suivante engagée.
+
+## Mesure sur corpus réel privé – 2 décembre 2026
+
+L'utilisateur a fourni 7 photos réelles (6 tableaux, Legrand DNX³ et Schneider Resi9, dont un avec plastron). Elles sont rangées par séance dans `tests/photos/corpus-cfa/`, **exclu de Git** (installations privées). `annotations.json` décrit 142 façades rangée par rangée ; ces annotations sont des propositions de Claude **à faire valider par l'utilisateur** et ne servent pas à l'apprentissage.
+
+`node tests/mesure-corpus-cfa.mjs` reproduit les deux parcours de l'application (le script s'arrête sans erreur si le corpus est absent) :
+
+- Automatique (photo réduite à 1100 px, `analyzeFacades`, confiance >= 0,75) : **14/142 façades trouvées** (IoU >= 0,5), 6 précises (IoU >= 0,75), 17 fusions, 25 propositions hors appareil. À 2000 px : 13/142, donc la résolution n'est pas la cause.
+- Guidé (rangée encadrée avec 15 % de marge, total de modules saisi, `analyzeSelectedRow`) : **27/142**, 4 précises. Aucune proposition sur les 5 rangées Schneider sans plastron : la façade bicolore est prise pour « plusieurs rangées ». Ailleurs, les joints sont écartés comme « incompatibles avec l'échelle » et les appareils fusionnent.
+
+Défauts observés : le détecteur automatique ne sépare pas les rangées avant de chercher les joints. Il propose de hautes bandes traversant plusieurs rangées, voire tout le plastron. Ces chiffres constituent la référence avant toute correction.
+
+- [ ] Faire valider les annotations du corpus par l'utilisateur.
+- [ ] Choisir la stratégie de correction de la détection et la mesurer sur ce corpus.
