@@ -197,3 +197,5 @@ Mesure sur le corpus privé (142 façades) :
 Vérification : 189 tests Node réussis, dont 3 nouveaux sur `periodique.js`. Recette Chrome principale réussie. Recette `--mobile-ocr` : toutes les recettes fonctionnelles réussissent (OCR embarqué, détourage, guidée, autonome, collecte, photo ABB réelle avec lecture B16, calibration inclinée). L'étape finale de réouverture d'une collecte dépasse son délai, **avec ou sans ce changement** (vérifié sur le code précédent via `--calibration`) : défaut préexistant du script de recette, à corriger. Cache **v13**. Aucune dépendance ajoutée ; `/shared` inchangé.
 
 - [ ] Corriger l'étape de réouverture de collecte de `tests/run-browser.mjs` après les recettes mobiles (dépassement de délai préexistant).
+
+Publication du 2 décembre : commit `50c23b7` poussé sur `Michto-p/scanTab` ; la page publique sert le cache **v13** et `segmentation/periodique.js` (HTTP 200). La recette complète hors ligne depuis `/scanTab/` et l'essai sur un téléphone réel restent à faire.
