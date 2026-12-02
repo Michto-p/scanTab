@@ -172,4 +172,28 @@ L'utilisateur a fourni 7 photos réelles (6 tableaux, Legrand DNX³ et Schneider
 Défauts observés : le détecteur automatique ne sépare pas les rangées avant de chercher les joints. Il propose de hautes bandes traversant plusieurs rangées, voire tout le plastron. Ces chiffres constituent la référence avant toute correction.
 
 - [ ] Faire valider les annotations du corpus par l'utilisateur.
-- [ ] Choisir la stratégie de correction de la détection et la mesurer sur ce corpus.
+- [x] Choisir la stratégie de correction : l'utilisateur a accepté le 2 décembre les pistes A (détection en deux temps), B (mode guidé assoupli) et C (détecteur appris, plus tard).
+
+### A et B – détection par le pas répété (2 décembre 2026)
+
+Nouveau module `app/segmentation/periodique.js`, sans dépendance :
+- **A, automatique.** Bandes horizontales claires dont les traits verticaux se répètent à un pas régulier (autocorrélation), regroupées en rangées. Une rangée doit mesurer au moins 1,8 pas de haut après rognage, et une rangée forte écarte les bandes voisines (bornes à vis au demi-pas). Les coupes sont choisies par programmation dynamique sur des joints visibles et persistants, avec des largeurs de 1 à 4 modules par demi-module et un contenu clair et texturé. La hauteur est ensuite ajustée sur la luminosité médiane de la façade. `analyzeFacades` l'essaie en premier ; le détecteur de contours reste en secours.
+- **B, guidé.** `segmentGuidedRow` cherche les joints au pas déduit du total confirmé. Sans chaîne suffisante, les coupes sont placées au pas régulier puis recalées sur le trait visible le plus proche, avec un avertissement ; c'est l'assouplissement de la consigne du 24 novembre accepté par l'utilisateur. Une zone uniforme ou sans joint reste indécidable.
+
+Mesure sur le corpus privé (142 façades) :
+
+| Parcours | Avant (v12) | Après |
+|---|---|---|
+| Automatique, utilisables pour la lecture | 15 | **92** |
+| Automatique, IoU >= 0,5 | 14 | 76 |
+| Automatique, hors appareil | 25 | 15 |
+| Guidé, utilisables | 28 | **123** |
+| Guidé, IoU >= 0,5 | 27 | 124 |
+
+« Utilisable » : la découpe recouvre horizontalement la façade (IoU >= 0,6), contient au moins 80 % de sa hauteur et ne dépasse pas 2,5 fois cette hauteur (les bornes peuvent être incluses). Limites restantes : petite rangée derrière plastron (TD1, 4 appareils) et rangées basses partiellement manquées. Il reste aussi une bande parasite sur un mur, un appareil fantôme ajouté en bout de rangée sur le rail DIN, et la photo prise de loin (pas d'environ 23 px) mal comprise. Pas de correction de perspective dans ce module : une forte inclinaison n'est pas gérée. Les annotations restent à valider par l'utilisateur ; aucune mesure sur téléphone.
+
+- [ ] C – Détecteur appris : nécessite plusieurs dizaines de tableaux annotés et validés, ainsi qu'une décision sur l'export des contours. Le format ZIP d'apprentissage ne contient aujourd'hui ni la photo source ni les coordonnées, et il ne doit pas être modifié sans accord. Entraînement possible sur PC avec torchvision (autorisé), inférence téléphone avec ONNX Runtime Web (prévu par AGENTS.md).
+
+Vérification : 189 tests Node réussis, dont 3 nouveaux sur `periodique.js`. Recette Chrome principale réussie. Recette `--mobile-ocr` : toutes les recettes fonctionnelles réussissent (OCR embarqué, détourage, guidée, autonome, collecte, photo ABB réelle avec lecture B16, calibration inclinée). L'étape finale de réouverture d'une collecte dépasse son délai, **avec ou sans ce changement** (vérifié sur le code précédent via `--calibration`) : défaut préexistant du script de recette, à corriger. Cache **v13**. Aucune dépendance ajoutée ; `/shared` inchangé.
+
+- [ ] Corriger l'étape de réouverture de collecte de `tests/run-browser.mjs` après les recettes mobiles (dépassement de délai préexistant).

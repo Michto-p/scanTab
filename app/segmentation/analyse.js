@@ -1,4 +1,5 @@
 import {detectFacades} from './facades.js';
+import {detectPeriodicRows,segmentGuidedRow} from './periodique.js';
 import {refineFacadeGroups} from './affinage.js';
 import {analyzeLayout,segmentSelection} from './automatic.js';
 import {groupFacadeRows,measureRectifiedFacades} from '../pretraitement/rangees.js';
@@ -7,9 +8,31 @@ import {homography,mapPoint} from '../pretraitement/geometry.js';
 
 const half=value=>Math.round(value*2)/2;
 
+/**
+ * Rangées issues de la répétition du pas modulaire, au format attendu par le
+ * parcours (rangées découpables, propositions avec largeur estimée).
+ */
+function periodicLayout(periodic){
+  const rows=periodic.rows.map((r,i)=>{
+    const scale={moduleMillimeters:18,pixelsPerModule:r.pixelsPerModule,pixelsPerMillimeter:r.pixelsPerModule/18,confidence:r.confiance,source:'separations-visibles',plane:'photo'};
+    let total=0;const cuts=[0];
+    for(const c of periodic.candidates.filter(c=>c.rowIndex===i)){total+=c.modules;cuts.push(total);}
+    return {...r,modules:total,cuts,calibrationConfirmed:true,scale,orientation:0,
+      reason:'Rangée repérée par la répétition des joints ; largeurs estimées sur le pas visible, à vérifier.'};
+  });
+  const candidates=periodic.candidates.map(c=>({...c,groupId:'periodique-'+c.rowIndex,scale:rows[c.rowIndex].scale}));
+  return {rows,candidates,warnings:periodic.warnings,bands:[],orientation:0,source:'pas-repete'};
+}
+
 /** Les contours fixent la découpe ; le pas modulaire est calculé ensuite. */
 export function analyzeFacades(image,{modules=null}={}){
   if(modules!==null&&(!Number.isFinite(modules)||modules<.5||modules>100||half(modules)!==modules))throw Error('Nombre de modules invalide. Utilisez des demi-modules entre 0,5 et 100.');
+  // Premier essai : rangées à pas régulier (mesuré sur le corpus réel CFA).
+  // Sans rangée assez nette, ou avec un total imposé, le détecteur de contours prend le relais.
+  if(modules===null){
+    const periodic=detectPeriodicRows(image);
+    if(periodic.candidates.filter(c=>c.confiance>=.75).length>=3)return periodicLayout(periodic);
+  }
   const detection=detectFacades(image),grouping=groupFacadeRows(refineFacadeGroups(image,detection.candidates),image);
   const warnings=[...detection.warnings,...grouping.warnings],rows=[],candidates=[];
   let surrounding=null;
@@ -101,6 +124,9 @@ export function segmentRectifiedRow(image,{points,modules}){
 /** Cherche l'orientation dans la zone choisie, sans réduire sa portée en silence. */
 export function analyzeSelectedRow(image,{points=null,modules}){
   if(points)return segmentRectifiedRow(image,{points,modules});
+  // Zone tracée sans rangée connue : joints cherchés au pas déduit du total confirmé.
+  const guided=segmentGuidedRow(image,modules);
+  if(guided?.candidates.length)return {...guided,geometrySource:'selection'};
   const layout=analyzeFacades(image),margin=.1;
   const plausible=layout.rows.filter(row=>row.points&&row.confidence>=.8&&
     (row.facades.length>=2||row.confidence>=.9)&&row.left<=image.width*margin&&row.right>=image.width*(1-margin)&&

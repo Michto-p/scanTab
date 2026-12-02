@@ -10,6 +10,8 @@ import {readFile,writeFile,access} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {analyzeFacades,analyzeSelectedRow} from '../app/segmentation/analyse.js';
+import {detectPeriodicRows} from '../app/segmentation/periodique.js';
+const DETECTEUR=process.env.MESURE_DETECTEUR==='periodique'?detectPeriodicRows:analyzeFacades;
 
 const racine=new URL('./photos/corpus-cfa/',import.meta.url);
 const python=fileURLToPath(new URL('../.local/python/python.exe',import.meta.url));
@@ -78,19 +80,31 @@ function comparer(attendus,propositions){
     if(attendus.filter(a=>intersection(a.quad,p.quad)/aire(a.quad)>=.5).length>=2)fusions++;
     if(attendus.reduce((s,a)=>s+intersection(a.quad,p.quad),0)/aire(p.quad)<.3)horsAppareil++;
   }
-  return {attendus:attendus.length,propositions:propositions.length,trouves:meilleur.filter(v=>v>=.5).length,precis:meilleur.filter(v=>v>=.75).length,fusions,horsAppareil,meilleur};
+  // Utilisable pour la lecture : contient l'essentiel de la façade sans trop déborder,
+  // même si la découpe inclut les bornes (critère distinct de l'IoU, plus tolérant en hauteur).
+  const etendue=q=>({x0:Math.min(...q.map(p=>p.x)),x1:Math.max(...q.map(p=>p.x)),y0:Math.min(...q.map(p=>p.y)),y1:Math.max(...q.map(p=>p.y))});
+  const libres=new Set(propositions.keys());let utilisables=0;
+  for(const a of attendus){
+    const A=etendue(a.quad);
+    for(const j of libres){
+      const P=etendue(propositions[j].quad),ix=Math.max(0,Math.min(A.x1,P.x1)-Math.max(A.x0,P.x0)),ux=Math.max(A.x1,P.x1)-Math.min(A.x0,P.x0);
+      const couvreY=Math.max(0,Math.min(A.y1,P.y1)-Math.max(A.y0,P.y0))/(A.y1-A.y0);
+      if(ix/ux>=.6&&couvreY>=.8&&(P.y1-P.y0)<=2.5*(A.y1-A.y0)){utilisables++;libres.delete(j);break;}
+    }
+  }
+  return {attendus:attendus.length,propositions:propositions.length,trouves:meilleur.filter(v=>v>=.5).length,precis:meilleur.filter(v=>v>=.75).length,utilisables,fusions,horsAppareil,meilleur};
 }
-const ligne=(nom,r,ms,extra='')=>console.log(`${nom.padEnd(30)} ${String(ms).padStart(5)} ms | attendus ${String(r.attendus).padStart(3)} | proposés ${String(r.propositions).padStart(3)} | trouvés ${String(r.trouves).padStart(3)} (${String(Math.round(100*r.trouves/r.attendus)).padStart(3)} %) | précis ${String(r.precis).padStart(3)} | fusions ${r.fusions} | hors appareil ${r.horsAppareil}${extra}`);
+const ligne=(nom,r,ms,extra='')=>console.log(`${nom.padEnd(30)} ${String(ms).padStart(5)} ms | attendus ${String(r.attendus).padStart(3)} | proposés ${String(r.propositions).padStart(3)} | trouvés ${String(r.trouves).padStart(3)} (${String(Math.round(100*r.trouves/r.attendus)).padStart(3)} %) | précis ${String(r.precis).padStart(3)} | utilisables ${String(r.utilisables).padStart(3)} | fusions ${r.fusions} | hors appareil ${r.horsAppareil}${extra}`);
 const somme=(liste,k)=>liste.reduce((s,r)=>s+r[k],0);
-const bilan=(nom,liste)=>console.log(`TOTAL ${nom} : ${somme(liste,'trouves')}/${somme(liste,'attendus')} trouvés (IoU >= 0,5), ${somme(liste,'precis')} précis (IoU >= 0,75), ${somme(liste,'propositions')} propositions, ${somme(liste,'fusions')} fusions, ${somme(liste,'horsAppareil')} hors appareil.\n`);
+const bilan=(nom,liste)=>console.log(`TOTAL ${nom} : ${somme(liste,'trouves')}/${somme(liste,'attendus')} trouvés (IoU >= 0,5), ${somme(liste,'precis')} précis (IoU >= 0,75), ${somme(liste,'utilisables')} utilisables pour la lecture, ${somme(liste,'propositions')} propositions, ${somme(liste,'fusions')} fusions, ${somme(liste,'horsAppareil')} hors appareil.\n`);
 
 const auto=[],guide=[];
-console.log(`--- Parcours automatique (photo réduite à ${MAX} px) ---`);
+console.log(`--- Parcours automatique [${DETECTEUR.name}] (photo réduite à ${MAX} px) ---`);
 for(const photo of annotations.photos){
   const chemin=fileURLToPath(new URL(photo.fichier,racine)),image=decoder(chemin);
   const sx=photo.width/image.width,sy=photo.height/image.height,attendus=appareilsAnnotes(photo);
   const debut=performance.now();let analyse,erreur=null;
-  try{analyse=analyzeFacades(image);}catch(e){erreur=e.message;analyse={candidates:[],rows:[],warnings:[]};}
+  try{analyse=DETECTEUR(image);}catch(e){erreur=e.message;analyse={candidates:[],rows:[],warnings:[]};}
   const ms=Math.round(performance.now()-debut);
   const propositions=analyse.candidates.filter(c=>(c.confiance??1)>=SEUIL_APP&&c.points?.length===4).map(c=>({quad:c.points.map(p=>({x:p.x*sx,y:p.y*sy}))}));
   const r=comparer(attendus,propositions);
