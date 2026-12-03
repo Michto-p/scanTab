@@ -31,7 +31,8 @@ test('Une rangée à joints réguliers donne ses appareils et leurs largeurs en 
   const c=r.candidates;
   assert.deepEqual(c.map(v=>v.modules),[2,1,1,1,1,1,1,1,2.5]);
   c.forEach((v,i)=>{assert.ok(Math.abs(v.left-joints[i])<=3,`bord gauche ${i}`);assert.ok(Math.abs(v.right-joints[i+1])<=3,`bord droit ${i}`);});
-  assert.ok(c.every(v=>v.top>=y0-4&&v.bottom<=y0+hauteur+4),'hauteur limitée à la façade claire');
+  // Marge de 5 % voulue autour de la façade, pour l'OCR.
+  assert.ok(c.every(v=>v.top>=y0-hauteur*.05-4&&v.bottom<=y0+hauteur*1.05+4),'hauteur limitée à la façade claire et sa marge');
   assert.ok(Math.abs(r.rows[0].pixelsPerModule-40)<2);
 });
 

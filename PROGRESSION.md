@@ -226,3 +226,7 @@ Reste à faire : redressement de l'angle avant la recherche des rangées (non en
 - [ ] Redresser la photo (angle) avant de chercher les rangées, puis mesurer.
 - [ ] Faire valider par l'utilisateur les 262 annotations (familles et contours).
 - [ ] Décider du découpage par séance pour un premier modèle : télérupteurs et contacteurs n'existent que dans la séance `banc-cfa`.
+
+Corrections avant publication (3 décembre) : la recette mobile a révélé une découpe automatique trop serrée, avec laquelle l'OCR ne lisait plus le B16 de la vraie photo ABB. Une marge d'au plus 5 % est ajoutée en haut et en bas, mais seulement sur des lignes texturées (suite de la façade), jamais sur un fond uni : ABB passe à y 58–534 pour un contour annoté à 60–537. En mode guidé, les bandes de fond uni comprises dans le cadre sont retirées. Mesure : 177 utilisables en automatique, 221 en guidé (262 façades). 189 tests Node réussis ; `--mobile-ocr` : 10 recettes réussies, aucun contrôle en échec, seul le dépassement de délai préexistant de la réouverture finale (ligne 186) subsiste. Cache **v14**.
+
+Tableau de validation des 262 annotations publié comme artefact privé, avec une base `validations` (un document par appareil : statut, famille, marquage, contour, proposition d'origine) à relire pour mettre à jour `annotations.json`.

@@ -286,6 +286,12 @@ export function detectPeriodicRows(image){
   function pushRow(g,pas,chaine,score,top,bottom){
     const x0=chaine[0].x,x1=chaine.at(-1).x;
     if(partSombre(gris,w,x0,x1,top,bottom)<.015)return;
+    // Une marge de 5 % garde un liseré autour des marquages : l'OCR lit mal un texte collé au bord.
+    // Elle ne s'étend que sur des lignes texturées (suite de la façade), jamais sur un fond uni.
+    const marge=Math.round((bottom-top)*.05);
+    const texturee=y=>{let tx=0;const o=y*w;for(let x=x0+1;x<x1;x++)tx+=Math.abs(gris[o+x]-gris[o+x-1]);return tx/Math.max(1,x1-x0)>=3;};
+    for(let k=0;k<marge&&top>0&&texturee(top-1);k++)top--;
+    for(let k=0;k<marge&&bottom<h&&texturee(bottom);k++)bottom++;
     rows.push({left:x0,right:x1,top,bottom,pixelsPerModule:pas,modules:chaine.slice(1).reduce((s,c)=>s+c.modules,0),cuts:chaine.map(c=>c.x),confiance:score,niveau:'geometrie',
       points:[{x:x0,y:top},{x:x1,y:top},{x:x1,y:bottom},{x:x0,y:bottom}]});
     for(let k=1;k<chaine.length;k++){
@@ -323,6 +329,15 @@ export function segmentGuidedRow(image,modules){
   // seulement rogner les lignes peu claires (fils, fond coloré).
   let {top:y0,bottom:y1}=rogner(clair,w,Math.round(w*.05),Math.round(w*.95),0,h);
   if(y1-y0<h*.3){y0=0;y1=h;}
+  // Rétrécir seulement : retirer les bandes de fond comprises dans le cadre (luminosité différente de la façade).
+  {
+    const a=Math.round(w*.1),b=Math.round(w*.9);
+    const ligne=y=>{const o=y*w,v=[];let tx=0;for(let x=a;x<b;x++){if(!((x-a)&1))v.push(gris[o+x]);if(x>a)tx+=Math.abs(gris[o+x]-gris[o+x-1]);}v.sort((p,q)=>p-q);return {g:v[v.length>>1],tx:tx/(b-a)};};
+    const q=Math.floor((y1-y0)/4),centre=[];for(let y=y0+q;y<y1-q;y++)centre.push(ligne(y).g);centre.sort((p,r)=>p-r);
+    const ref=centre[centre.length>>1],fond=y=>{const l=ligne(y);return Math.abs(l.g-ref)>15&&l.tx<3;};
+    let t=y0,u=y1;while(u-t>4&&fond(t))t++;while(u-t>4&&fond(u-1))u--;
+    if(u-t>=(y1-y0)*.6){y0=t;y1=u;}
+  }
   // Pas : bandes de la zone dont la périodicité tombe près du pas attendu.
   const pasBandes=retenues.filter(b=>b.y0>=y0&&b.y1<=y1).map(b=>b.pas);
   const pas=pasBandes.length>=3?median(pasBandes):attendu*.95;
