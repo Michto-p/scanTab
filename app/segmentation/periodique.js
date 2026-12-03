@@ -6,7 +6,9 @@
 // Le pas est une estimation visuelle : il ne fixe pas à lui seul des millimètres.
 
 const LARGEURS=[1,1.5,2,2.5,3,4];   // largeurs admises, en modules
-const TOLERANCE=.13;                 // écart relatif admis sur une largeur
+// Coût a priori des largeurs : 1 et 2 modules sont courants (disjoncteurs,
+// différentiels), 2,5 pour les prises ; 1,5, 3 et 4 sont plus rares.
+const COUT_LARGEUR={1:0,1.5:.8,2:0,2.5:.3,3:.8,4:.6};
 const demi=v=>Math.round(v*2)/2;
 
 export function niveaux(image){
@@ -93,6 +95,20 @@ const median=v=>{const s=[...v].sort((a,b)=>a-b);return s[s.length>>1];};
 
 /** Choisit les coupes d'une rangée par programmation dynamique sur les joints. */
 function coupes(profil,texture,clairCol,pas,persistance){
+  const chaines=coupesAuPas(profil,texture,clairCol,pas,persistance);
+  // Affiner le pas sur les appareils d'un module trouvés, puis recommencer.
+  const simples=chaines.flatMap(c=>c.slice(1).flatMap((v,i)=>v.modules===1?[v.x-c[i].x]:[]));
+  if(simples.length>=3){
+    const affine=median(simples);
+    if(Math.abs(affine-pas)/pas>.02){
+      const autres=coupesAuPas(profil,texture,clairCol,affine,persistance),couverture=l=>l.reduce((s,c)=>s+c.length,0);
+      if(couverture(autres)>=couverture(chaines))return autres;
+    }
+  }
+  return chaines;
+}
+
+function coupesAuPas(profil,texture,clairCol,pas,persistance){
   const n=profil.length,moy=profil.reduce((s,v)=>s+v,0)/n;
   const ecart=Math.sqrt(profil.reduce((s,v)=>s+(v-moy)**2,0)/n)||1;
   // Candidats : maxima locaux nettement au-dessus du niveau moyen.
@@ -107,11 +123,17 @@ function coupes(profil,texture,clairCol,pas,persistance){
   // Intervalle plausible : largeur multiple du demi-module, contenu clair et texturé.
   const prefT=new Float64Array(n+1),prefC=new Float64Array(n+1);
   for(let i=0;i<n;i++){prefT[i+1]=prefT[i]+texture[i];prefC[i+1]=prefC[i]+clairCol[i];}
+  // Joints francs : forts et visibles sur presque toute la hauteur.
+  const forces=cand.map(c=>c.force).sort((a,b)=>a-b),forceFranche=forces[Math.floor(forces.length*.5)];
+  const francs=cand.filter(c=>c.persistance>=.55&&c.force>=forceFranche).map(c=>c.x);
   const intervalle=(a,b)=>{
-    const m=(b-a)/pas,k=LARGEURS.find(l=>Math.abs(m-l)<=TOLERANCE*l);
-    if(!k)return null;
+    // Demi-module le plus proche : on essaie ±½ module jusqu'à ce que la largeur tombe juste.
+    const m=(b-a)/pas,k=demi(m);
+    if(!LARGEURS.includes(k)||Math.abs(m-k)>(k===1?.15:.22))return null;
     const c=(prefC[b]-prefC[a])/(b-a),tx=(prefT[b]-prefT[a])/(b-a);
     if(c<.35||tx<2.5)return null;
+    // Un appareil large ne doit pas contenir de joint franc : sinon ce sont plusieurs appareils.
+    if(k>=2&&francs.some(x=>x-a>=pas*.8&&b-x>=pas*.8))return null;
     return {modules:k,erreur:Math.abs(m-k)/k};
   };
   // best[j] : meilleur enchaînement finissant à la coupe j.
@@ -120,7 +142,7 @@ function coupes(profil,texture,clairCol,pas,persistance){
     const d=cand[j].x-cand[i].x;if(d>pas*4.6)continue;
     const iv=intervalle(cand[i].x,cand[j].x);if(!iv)continue;
     // Récompense la couverture (modules) et la force des joints ; pénalise l'écart au pas.
-    const s=best[i].score+cand[j].force+1.2*iv.modules-6*iv.erreur;
+    const s=best[i].score+cand[j].force+1.2*iv.modules-6*iv.erreur-COUT_LARGEUR[iv.modules];
     if(s>best[j].score){best[j]={score:s,prec:i,modules:iv.modules};}
   }
   // Plusieurs chaînes disjointes possibles (tableaux en deux blocs) : on extrait
@@ -175,18 +197,40 @@ function persistances(t,w,y0,y1,profil){
   return p;
 }
 
+/** Part de pixels nettement sombres (levier, texte) dans une zone. */
+function partSombre(gris,w,x0,x1,y0,y1){
+  const vals=[];for(let y=y0;y<y1;y+=2){const o=y*w;for(let x=x0;x<x1;x+=2)vals.push(gris[o+x]);}
+  if(!vals.length)return 0;
+  vals.sort((a,b)=>a-b);const med=vals[vals.length>>1];let n=0;for(const v of vals)if(v<med*.55)n++;
+  return n/vals.length;
+}
+
 /** Rangées et appareils proposés par la répétition du pas modulaire. */
 export function detectPeriodicRows(image){
   const {width:w,height:h}=image;
   if(!Number.isInteger(w)||!Number.isInteger(h)||w<40||h<40)return {rows:[],candidates:[],warnings:['Image trop petite pour chercher un pas modulaire.']};
   const {gris,clair}=niveaux(image),d=Math.max(1,Math.round(Math.min(w,h)/500)),t=traits(gris,w,h,d);
   const {bandes:liste}=bandes(image,t,clair),groupes=rangees(liste);
+  // Sans plastron, une rangée de bornes à vis au-dessus et une autre au-dessous,
+  // au même pas (ou au demi-pas : deux vis par module), encadrent la façade.
+  // Ces bandes très régulières deviennent alors un appui, pas une fausse rangée.
+  const piles=[];
+  for(const A of groupes)for(const B of groupes){
+    if(B.y0<=A.y1)continue;
+    for(const pas of [A.pasMedian,2*A.pasMedian]){
+      const accord=[pas,pas/2].some(p=>Math.abs(B.pasMedian-p)/p<=.12);
+      const ecart=(B.y0-A.y1)/pas;
+      if(accord&&ecart>=1.6&&ecart<=4.5&&A.y1-A.y0<pas*2.5&&B.y1-B.y0<pas*2.5){
+        piles.push({y0:A.y0,y1:B.y1,face:[A.y1,B.y0],pasMedian:pas,membres:[...A.membres,...B.membres],pile:true});break;
+      }
+    }
+  }
   const proposees=[];
-  for(const g of groupes){
+  for(const g of [...groupes,...piles]){
     const pas=g.pasMedian;
     // Une façade mesure environ 2,5 modules de haut (45 mm) ; une bande de
     // bornes à vis, plus fine, donne souvent un demi-pas trompeur.
-    if(g.y1-g.y0<pas*1.5)continue;
+    if(!g.pile&&g.y1-g.y0<pas*1.5)continue;
     const profil=moyenneColonnes(t,w,g.y0,g.y1);
     // Texture (écart local) et part claire par colonne, sur la bande.
     const texture=new Float32Array(w),clairCol=new Float32Array(w);
@@ -196,9 +240,18 @@ export function detectPeriodicRows(image){
     if(globalThis.DEBUG_PERIODIQUE)console.log('groupe',g.y0,g.y1,'pas',pas.toFixed(1),'chaines',chaines.map(c=>c.map(v=>v.x+':'+v.modules+'/'+v.persistance.toFixed(2)).join(' ')));
     const periodicite=Math.min(1,median(g.membres.map(m=>m.score))*2);
     for(const chaine of chaines){
+      // Une pile doit encadrer une façade claire, pas la zone des fils entre deux rangées.
+      if(g.pile){
+        const x0=chaine[0].x,x1=chaine.at(-1).x;let c=0;
+        for(let y=g.face[0];y<g.face[1];y++){const o=y*w;for(let x=x0;x<x1;x++)c+=clair[o+x];}
+        if(c/((x1-x0)*(g.face[1]-g.face[0]))<.55)continue;
+      }
+      // Un appareil porte des éléments nettement sombres ; un mur crépi, non.
+      {const [fy0,fy1]=g.pile?g.face:[g.y0,g.y1];if(partSombre(gris,w,chaine[0].x,chaine.at(-1).x,fy0,fy1)<.015)continue;}
       const devices=chaine.length-1,force=chaine.reduce((s,c)=>s+c.force,0)/chaine.length;
       const persistance=chaine.reduce((s,c)=>s+c.persistance,0)/chaine.length,score=+(periodicite*Math.min(1,persistance/.55)).toFixed(3);
-      proposees.push({g,pas,chaine,score,qualite:devices*score*Math.min(4,(g.y1-g.y0)/pas)*Math.min(2,force)});
+      // Une pile (bornes + façade + bornes) sert de recours : une rangée ordinaire passe avant.
+      proposees.push({g,pas,chaine,score,qualite:devices*score*Math.min(4,(g.y1-g.y0)/pas)*Math.min(2,force)*(g.pile?.5:1)});
     }
   }
   // Une rangée forte écarte les propositions qui chevauchent sa zone ou ses
@@ -217,20 +270,29 @@ export function detectPeriodicRows(image){
   retenues.sort((a,b)=>a.g.y0-b.g.y0||a.chaine[0].x-b.chaine[0].x);
   const rows=[],candidates=[];
   for(const {g,pas,chaine,score} of retenues){
-    const x0=chaine[0].x,x1=chaine.at(-1).x;let {top,bottom}=rogner(clair,w,x0,x1,g.y0,g.y1);
+    const x0=chaine[0].x,x1=chaine.at(-1).x;
+    if(g.pile){
+      const [top,bottom]=g.face;pushRow(g,pas,chaine,score,top,bottom);continue;
+    }
+    let {top,bottom}=rogner(clair,w,x0,x1,g.y0,g.y1);
     // Après rognage, une bande de moins de 1,8 pas ne correspond pas à une façade (≈ 2,5 modules de haut).
     if(bottom-top<pas*1.8)continue;
     // Étendre aux lignes claires voisines (marque imprimée en haut, au motif
     // différent du pas), sans dépasser une demi-bande de chaque côté.
     const limite=Math.round((bottom-top)*.5);
     ({top,bottom}=etendre(gris,clair,w,x0,x1,top,bottom,Math.max(0,top-limite),Math.min(h,bottom+limite)));
+    pushRow(g,pas,chaine,score,top,bottom);
+  }
+  function pushRow(g,pas,chaine,score,top,bottom){
+    const x0=chaine[0].x,x1=chaine.at(-1).x;
+    if(partSombre(gris,w,x0,x1,top,bottom)<.015)return;
     rows.push({left:x0,right:x1,top,bottom,pixelsPerModule:pas,modules:chaine.slice(1).reduce((s,c)=>s+c.modules,0),cuts:chaine.map(c=>c.x),confiance:score,niveau:'geometrie',
       points:[{x:x0,y:top},{x:x1,y:top},{x:x1,y:bottom},{x:x0,y:bottom}]});
     for(let k=1;k<chaine.length;k++){
       const a=chaine[k-1].x,b=chaine[k].x;
       candidates.push({id:`periodique-${rows.length}-${k}`,left:a,right:b,top,bottom,points:[{x:a,y:top},{x:b,y:top},{x:b,y:bottom},{x:a,y:bottom}],
         modules:chaine[k].modules,confiance:score,confidence:score,niveau:'geometrie',famille:'inconnu',status:'proposition',rowIndex:rows.length-1,
-        reason:'Joints visibles espacés d’un multiple du demi-module ; largeur estimée sur le pas répété de la rangée, à confirmer.'});
+        reason:g.pile?'Façade encadrée par deux rangées de bornes au même pas ; joints visibles, largeur à confirmer.':'Joints visibles espacés d’un multiple du demi-module ; largeur estimée sur le pas répété de la rangée, à confirmer.'});
     }
   }
   const warnings=rows.length?['Pas modulaire estimé sur la répétition des joints : largeurs à confirmer.']:['Aucune rangée à pas régulier repérée.'];
@@ -256,18 +318,14 @@ export function segmentGuidedRow(image,modules){
     let c=0;for(let yy=y;yy<y+hauteur;yy++){const o=yy*w;for(let x=0;x<w;x++)c+=clair[o+x];}
     if(pas>0&&score>=.15&&c/(w*hauteur)>=.3)retenues.push({y0:y,y1:y+hauteur,pas,score});
   }
-  let y0=0,y1=h,pas=attendu*.95;
-  if(retenues.length){
-    // Plus longue suite continue de bandes retenues.
-    let meilleur=[],courant=[];
-    for(const b of retenues){if(courant.length&&b.y0>courant.at(-1).y1+pasY)courant=[];courant.push(b);if(courant.length>meilleur.length)meilleur=[...courant];}
-    y0=meilleur[0].y0;y1=meilleur.at(-1).y1;pas=median(meilleur.map(b=>b.pas));
-  }
-  ({top:y0,bottom:y1}=rogner(clair,w,0,w,y0,y1));
-  if(y1-y0<4){y0=0;y1=h;}
-  // La zone ne contient qu'une rangée : étendre à toute la façade claire, pour ne
-  // pas couper une marque imprimée en haut dont le motif diffère du pas.
-  ({top:y0,bottom:y1}=etendre(gris,clair,w,Math.round(w*.1),Math.round(w*.9),y0,y1,0,h,false));
+  // La zone tracée par l'utilisateur EST la rangée : garder toute sa hauteur
+  // (sans chercher une bande plus régulière, souvent celle des bornes), et
+  // seulement rogner les lignes peu claires (fils, fond coloré).
+  let {top:y0,bottom:y1}=rogner(clair,w,Math.round(w*.05),Math.round(w*.95),0,h);
+  if(y1-y0<h*.3){y0=0;y1=h;}
+  // Pas : bandes de la zone dont la périodicité tombe près du pas attendu.
+  const pasBandes=retenues.filter(b=>b.y0>=y0&&b.y1<=y1).map(b=>b.pas);
+  const pas=pasBandes.length>=3?median(pasBandes):attendu*.95;
   const profil=moyenneColonnes(t,w,y0,y1),texture=new Float32Array(w),clairCol=new Float32Array(w);
   for(let y=y0;y<y1;y++){const o=y*w;for(let x=1;x<w;x++){texture[x]+=Math.abs(gris[o+x]-gris[o+x-1]);clairCol[x]+=clair[o+x];}}
   for(let x=0;x<w;x++){texture[x]/=y1-y0;clairCol[x]/=y1-y0;}

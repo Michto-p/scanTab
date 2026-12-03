@@ -59,13 +59,20 @@ function appareilsAnnotes(photo){
     const sur=(p,q,x)=>({x,y:p.y+(q.y-p.y)*(x-p.x)/(q.x-p.x)});
     // Largeur modulaire déduite des annotations : pas médian des appareils les plus étroits.
     const largeurs=r.separations.slice(1).map((x,k)=>x-r.separations[k]);
-    const pas=[...largeurs].sort((a,b)=>a-b)[Math.floor(largeurs.length/4)];
+    // Pas : médiane des largeurs proches de la plus petite (une rangée peut ne compter que des appareils de 2 modules).
+    const min=Math.min(...largeurs),proches=largeurs.filter(l=>l<=min*1.3).sort((a,b)=>a-b),pas=proches[proches.length>>1];
     r.appareils.forEach(([famille,marquage],k)=>{
       const a=r.separations[k],b=r.separations[k+1];
       liste.push({rangee:ri,rang:k+1,famille,marquage,modules:Math.max(.5,demi((b-a)/pas)),quad:[sur(tl,tr,a),sur(tl,tr,b),sur(bl,br,b),sur(bl,br,a)]});
     });
   });
   return liste;
+}
+
+/** Écarte les propositions situées surtout dans une zone ignorée (rangée partielle, appareil coupé par le bord). */
+function horsZonesIgnorees(photo,propositions){
+  const zones=(photo.ignorer??[]).map(z=>[{x:z.x0,y:z.y0},{x:z.x1,y:z.y0},{x:z.x1,y:z.y1},{x:z.x0,y:z.y1}]);
+  return propositions.filter(p=>zones.reduce((s,z)=>s+intersection(p.quad,z),0)/aire(p.quad)<.5);
 }
 
 /** Appariement un à un par IoU décroissant, fusions et propositions hors appareil. */
@@ -107,7 +114,7 @@ for(const photo of annotations.photos){
   try{analyse=DETECTEUR(image);}catch(e){erreur=e.message;analyse={candidates:[],rows:[],warnings:[]};}
   const ms=Math.round(performance.now()-debut);
   const propositions=analyse.candidates.filter(c=>(c.confiance??1)>=SEUIL_APP&&c.points?.length===4).map(c=>({quad:c.points.map(p=>({x:p.x*sx,y:p.y*sy}))}));
-  const r=comparer(attendus,propositions);
+  const r=comparer(attendus,horsZonesIgnorees(photo,propositions));
   auto.push({photo:photo.fichier,seance:photo.seance,ms,erreur,...r,meilleur:undefined,
     iouParAppareil:attendus.map((a,i)=>({rangee:a.rangee+1,rang:a.rang,famille:a.famille,iou:+r.meilleur[i].toFixed(2)})),
     propositionsSource:propositions.map(p=>p.quad.map(q=>[Math.round(q.x),Math.round(q.y)]))});
@@ -128,7 +135,7 @@ for(const photo of annotations.photos){
     const ms=Math.round(performance.now()-debut);
     const propositions=analyse.candidates.filter(c=>c.points?.length===4||Number.isFinite(c.left)).map(c=>({
       quad:(c.points??[{x:c.left,y:c.top},{x:c.right,y:c.top},{x:c.right,y:c.bottom},{x:c.left,y:c.bottom}]).map(p=>({x:boite[0]+p.x*rx,y:boite[1]+p.y*ry})),modules:c.modules}));
-    const r=comparer(attendus,propositions);
+    const r=comparer(attendus,horsZonesIgnorees(photo,propositions));
     const largeursOk=attendus.filter((a,i)=>r.meilleur[i]>=.5).length;
     guide.push({photo:photo.fichier,seance:photo.seance,rangee:ri+1,modulesSaisis:total,ms,erreur,...r,meilleur:undefined,avertissements:analyse.warnings,
       propositionsSource:propositions.map(p=>p.quad.map(q=>[Math.round(q.x),Math.round(q.y)]))});

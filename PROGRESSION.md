@@ -199,3 +199,30 @@ Vérification : 189 tests Node réussis, dont 3 nouveaux sur `periodique.js`. Re
 - [ ] Corriger l'étape de réouverture de collecte de `tests/run-browser.mjs` après les recettes mobiles (dépassement de délai préexistant).
 
 Publication du 2 décembre : commit `50c23b7` poussé sur `Michto-p/scanTab` ; la page publique sert le cache **v13** et `segmentation/periodique.js` (HTTP 200). La recette complète hors ligne depuis `/scanTab/` et l'essai sur un téléphone réel restent à faire.
+
+## Retour terrain du 3 décembre 2026 et banc pédagogique
+
+Retour utilisateur : différentiels souvent manqués, disjoncteurs regroupés par trois. Parcours attendu : redresser la rangée selon l'angle, détecter les rangées en multiples de module, puis ajuster d'un demi-module ou d'un module si la largeur ne tombe pas juste. L'utilisateur a fourni 9 photos d'un banc pédagogique (longues rangées de disjoncteurs, télérupteurs, contacteurs HC, différentiels ; 132 appareils annotés, séance unique `banc-cfa`, dossier privé exclu de Git). Le corpus compte maintenant 16 photos et 262 façades annotées, toujours à valider par l'utilisateur.
+
+Corrections dans `periodique.js` :
+- Largeur arrondie au demi-module le plus proche (tolérance absolue), avec un coût a priori pour 1,5, 3 et 4 modules ; une largeur de 2 modules ou plus est refusée si un joint franc la traverse (fin des groupes de trois). Pas affiné sur les appareils d'un module, puis nouvelle passe.
+- Rejet des rangées sans élément nettement sombre (mur crépi, fond uni), appliqué avant le tri des rangées concurrentes.
+- Recours « pile » : deux rangées de bornes à vis au même pas, ou au demi-pas, encadrant une zone claire de 1,6 à 4,5 pas, désignent une façade. Les piles ne passent qu'après les rangées ordinaires : en premier choix, elles dégradaient les tableaux (153 utilisables, 54 hors appareil).
+- Mode guidé : la zone tracée est prise sur toute sa hauteur, seulement rognée des lignes peu claires. Avant, il retenait souvent la bande des bornes, plus régulière.
+- Essai abandonné : périodicité sur des demi-largeurs pour les rangées courtes (plus de faux positifs, TD1 perdu).
+
+Mesure sur 262 façades (16 photos) :
+
+| Parcours | Avant ce jour | Après |
+|---|---|---|
+| Automatique, utilisables | 148 | **180** |
+| Automatique, hors appareil | 31 | 33 |
+| Guidé, utilisables | 148 | **222** |
+
+Le script de mesure ignore désormais les zones déclarées « à ignorer » (rangées partielles, appareils coupés par le bord) et calcule le pas d'une rangée annotée sur ses appareils les plus étroits.
+
+Reste à faire : redressement de l'angle avant la recherche des rangées (non encore implémenté), rangée des différentiels du banc (0/9 en automatique), photo prise de loin, faux positifs sur la photo Schneider XE en perspective.
+
+- [ ] Redresser la photo (angle) avant de chercher les rangées, puis mesurer.
+- [ ] Faire valider par l'utilisateur les 262 annotations (familles et contours).
+- [ ] Décider du découpage par séance pour un premier modèle : télérupteurs et contacteurs n'existent que dans la séance `banc-cfa`.
